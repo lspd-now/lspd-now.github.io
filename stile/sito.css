@@ -1667,3 +1667,15 @@ img{-webkit-user-drag:none;user-drag:none}
   #stampa .att-sigillo{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #stampa .att-az{display:none}
 }
+
+/* ═════ Copertina del bando: box per trascinare la foto ═════ */
+.bf-campo{grid-column:1/-1}
+.bf-drop{display:grid;place-items:center;gap:10px;min-height:150px;padding:16px;border-radius:14px;border:2px dashed var(--linea2);background:rgba(255,255,255,.02);cursor:pointer;text-align:center;transition:border-color .2s,background .2s}
+.bf-drop:hover,.bf-drop.sopra{border-color:var(--blu);background:rgba(59,130,246,.07)}
+.bf-drop.pieno{border-style:solid;border-color:var(--verde)}
+.bf-drop img{max-height:190px;max-width:100%;border-radius:10px;display:block}
+.bf-testo{display:grid;gap:4px}
+.bf-testo b{font-size:15px}
+.bf-testo small{color:var(--tenue);font-size:12.5px;line-height:1.4}
+.bf-az{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.bf-az small{color:var(--tenue);font-size:12.5px}
