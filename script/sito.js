@@ -32,6 +32,8 @@
   // tabelle dell'archivio: stesso progetto Supabase della LSPD, ma tabelle separate con prefisso
   const T = n => (CFG.prefissoArchivio || '') + n;
   const BUCKET = (CFG.prefissoArchivio ? CFG.prefissoArchivio.replace(/_$/, '-') : '') + 'verifiche';
+  // Copertine dei bandi caricate dall'Area Comando (bucket Supabase «lspd-bandi»).
+  const BUCKET_COPERTINE = (CFG.prefissoArchivio ? CFG.prefissoArchivio.replace(/_$/, '-') : '') + 'bandi';
   const ESAMI = window.GU_ESAMI || { capitoli: [], finale: null, sogliaCapitolo: .7 };
   const escT = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,8 +69,12 @@
 
   /* ═════════════ GERARCHIA ILLUSTRATA ═════════════ */
   const ORO = 'url(#go)';
-  const chev = (y, f = ORO) => `<path d="M7 ${y + 6}L27 ${y - 6}L47 ${y + 6}V${y + 12}L27 ${y}L7 ${y + 12}Z" fill="${f}" stroke="#2a1a03" stroke-width="1"/>`;
-  const rock = y => `<path d="M7 ${y}Q27 ${y + 10} 47 ${y}V${y + 5}Q27 ${y + 15} 7 ${y + 5}Z" fill="${ORO}" stroke="#2a1a03" stroke-width="1"/>`;
+  // Striscia (chevron): parte dall'alto «t» ed è alta «h» unità sul viewBox 54×54.
+  const chev = (t, h = 12, f = ORO) => `<path d="M6 ${+(t + h * .63).toFixed(1)}L27 ${t}L48 ${+(t + h * .63).toFixed(1)}V${+(t + h).toFixed(1)}L27 ${+(t + h * .44).toFixed(1)}L6 ${+(t + h).toFixed(1)}Z" fill="${f}" stroke="#2a1a03" stroke-width="1"/>`;
+  // «Patch» sotto le strisce dei sottufficiali: archetto alto 9,4 unità.
+  const rock = t => `<path d="M7 ${t}Q27 ${t + 6} 47 ${t}V${+(t + 3.4).toFixed(1)}Q27 ${t + 9.4} 7 ${+(t + 3.4).toFixed(1)}Z" fill="${ORO}" stroke="#2a1a03" stroke-width="1"/>`;
+  // Archetto più basso: il Sergente II ne porta due.
+  const rock2 = t => `<path d="M7 ${t}Q27 ${t + 4.8} 47 ${t}V${+(t + 2.6).toFixed(1)}Q27 ${t + 7.4} 7 ${+(t + 2.6).toFixed(1)}Z" fill="${ORO}" stroke="#2a1a03" stroke-width="1"/>`;
   const barra = x => `<rect x="${x}" y="9" width="9" height="36" rx="2" fill="url(#ga)" stroke="#2a3550" stroke-width="1"/>`;
   const stella = (cx, cy, r) => { let p = ''; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .42 : r; p += `${k ? 'L' : 'M'}${(cx + Math.cos(a) * rr).toFixed(1)} ${(cy + Math.sin(a) * rr).toFixed(1)}`; } return `<path d="${p}Z" fill="${ORO}" stroke="#2a1a03" stroke-width="1"/>`; };
   const INS = {
@@ -77,12 +83,12 @@
     'Comandante': stella(15, 27, 12) + stella(39, 27, 12),
     'Capitano': barra(15) + barra(30),
     'Tenente': barra(22.5),
-    'Sergente II': chev(6) + chev(15) + chev(24) + rock(36) + rock(44),
-    'Sergente I': chev(8) + chev(17) + chev(26) + rock(40),
-    'Agente Coordinatore': chev(10) + chev(19) + chev(28) + `<circle cx="27" cy="44" r="4" fill="${ORO}" stroke="#2a1a03"/>`,
-    'Agente III': chev(12) + chev(22) + chev(32),
-    'Agente II': chev(17) + chev(27),
-    'Agente I': chev(22),
+    'Sergente II': chev(1, 9.5) + chev(12, 9.5) + chev(23, 9.5) + rock(34.5) + rock2(44),
+    'Sergente I': chev(2, 10.5) + chev(14, 10.5) + chev(26, 10.5) + rock(38),
+    'Agente Coordinatore': chev(3, 11) + chev(16.5, 11) + chev(30, 11) + stella(27, 47, 5.5),
+    'Agente III': chev(6.5, 12) + chev(21, 12) + chev(35.5, 12),
+    'Agente II': chev(13, 12) + chev(29, 12),
+    'Agente I': chev(21, 12),
     'Recluta': `<path d="M7 28L27 16L47 28V34L27 22L7 34Z" fill="none" stroke="#f2b938" stroke-width="2" stroke-dasharray="3 2"/>`,
   };
   const FASCE = [
@@ -1917,6 +1923,7 @@
     const v = b || { numero: '', titolo: '', sottotitolo: '', apertoA: 'Agenti LSPD in servizio', apertura: '', chiusura: '', posti: 1, esameRichiesto: true, interno: false, descrizione: '', requisiti: [], preferenziali: [], fasi: [], note: '', esito: '', ordine: BANDI.length };
     const t = (n, lab, val, extra = '') => `<label class="campo"><span>${lab}</span><input name="${n}" value="${esc(val ?? '')}" ${extra}></label>`;
     const a = (n, lab, val, aiuto = '') => `<label class="campo largo"><span>${lab}</span><textarea name="${n}" rows="4">${esc(val)}</textarea>${aiuto ? `<small>${aiuto}</small>` : ''}</label>`;
+    const fotoBando = f => `<div class="campo largo bf-campo"><span>Foto di copertina</span><label class="bf-drop${f ? ' pieno' : ''}" id="bando-drop"><input type="file" id="bando-file" accept="image/png,image/jpeg,image/webp" hidden>${f ? `<img id="bando-anteprima" src="${esc(f)}" alt="Copertina del bando">` : '<img id="bando-anteprima" alt="" hidden>'}<span class="bf-testo"><b>${f ? 'Cambia la foto' : 'Trascina qui la foto di copertina'}</b><small>${f ? 'Tocca, trascina o incolla un’altra immagine · PNG, JPG o WEBP, max 6 MB' : 'Tocca per sceglierla · PNG, JPG o WEBP, max 6 MB · oppure incollala con Ctrl+V'}</small></span></label><input type="hidden" name="foto" id="bando-foto-val" value="${esc(f || '')}"><div class="bf-az"><small id="bando-foto-stato"></small><button type="button" class="btn piccolo ghost" data-foto-rimuovi>✕ Rimuovi</button></div></div>`;
     return `<form class="riquadro cmd-editor" id="cmd-bando" novalidate><h3 class="r-tit">${b ? 'Modifica bando' : 'Nuovo bando'}</h3><div class="form-griglia">
       ${t('titolo', 'Titolo <em>*</em>', v.titolo, 'maxlength="90" placeholder="es. Reclutamento Reclute LSPD"')}${t('numero', 'Numero del bando', v.numero, 'placeholder="es. Bando n. 02/2026"')}
       ${t('sottotitolo', 'Sottotitolo', v.sottotitolo)}${t('apertoA', 'Aperto a', v.apertoA)}
@@ -1927,7 +1934,7 @@
       ${a('requisiti', 'Requisiti', (v.requisiti || []).join('\n'), 'Uno per riga.')}
       ${a('preferenziali', 'Titoli preferenziali', (v.preferenziali || []).join('\n'), 'Uno per riga (facoltativo).')}
       ${a('fasi', 'Fasi della selezione', (v.fasi || []).map(f => f.join(' | ')).join('\n'), 'Una per riga, così: Titolo | descrizione')}
-      ${t('foto', 'Foto di copertina', v.foto, 'placeholder="es. immagini/foto/volanti.jpg"')}${a('galleria', 'Galleria di foto del bando', (v.galleria || []).join('\n'), 'Una foto per riga (facoltativo), es. immagini/foto/asd-pilota.jpg')}${t('note', 'Nota in fondo al bando', v.note)}${t('esito', 'Esito (per i bandi chiusi)', v.esito)}
+      ${fotoBando(v.foto)}${a('galleria', 'Galleria di foto del bando', (v.galleria || []).join('\n'), 'Una foto per riga (facoltativo), es. immagini/foto/asd-pilota.jpg')}${t('note', 'Nota in fondo al bando', v.note)}${t('esito', 'Esito (per i bandi chiusi)', v.esito)}
       </div><div class="cand-invia"><small>${b ? `Codice del bando: <code>${esc(b.id)}</code>` : 'Il codice del bando viene creato dal titolo.'}</small><button class="btn ghost" type="button" data-cmd="annulla-bando">Annulla</button><button class="btn p" type="submit">Salva bando</button></div></form>`;
   }
   async function salvaBando(form) {
@@ -1940,6 +1947,34 @@
     if (error) { toast('Salvataggio non riuscito: ' + error.message, 'ko'); return; }
     toast(vecchio?.attivo ? 'Bando salvato ✓ Le modifiche sono già sul sito' : 'Bando salvato ✓ Premi «Avvia» quando vuoi aprirlo', 'ok'); C.bando = null; await caricaCmd(sb); nastro(); aggiornaBandiHome(); renderCmd();
   }
+  /* ── Copertina del bando: trascina, scegli o incolla la foto ── */
+  async function copertinaBando(f) {
+    const drop = $('#bando-drop'); if (!f || !drop) return;
+    if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) { toast('Serve un\'immagine PNG, JPG o WEBP', 'ko'); return; }
+    if (f.size > 6 * 1024 * 1024) { toast('La copertina supera i 6 MB', 'ko'); return; }
+    const ant = $('#bando-anteprima'), stato = $('#bando-foto-stato');
+    if (ant) { ant.src = URL.createObjectURL(f); ant.hidden = false; }
+    drop.classList.add('pieno');
+    const b = $('.bf-testo b', drop); if (b) b.textContent = 'Cambia la foto';
+    if (stato) stato.textContent = 'Caricamento in corso…';
+    const sb = await db();
+    if (!sb) { if (stato) stato.textContent = ''; toast('Archivio non raggiungibile', 'ko'); return; }
+    const ext = f.type === 'image/jpeg' ? 'jpg' : f.type.split('/')[1];
+    const base = String(C.bando && C.bando !== 'nuovo' ? C.bando : 'nuovo').replace(/[^a-z0-9-]/gi, '').slice(0, 30) || 'bando';
+    const path = `copertine/${base}-${Date.now().toString(36)}.${ext}`;
+    const up = await sb.storage.from(BUCKET_COPERTINE).upload(path, f, { contentType: f.type, cacheControl: '31536000', upsert: false });
+    if (up.error) { if (stato) stato.textContent = ''; toast('Caricamento non riuscito: ' + up.error.message, 'ko'); return; }
+    const url = sb.storage.from(BUCKET_COPERTINE).getPublicUrl(path).data.publicUrl;
+    const campo = $('#bando-foto-val'); if (campo) campo.value = url;
+    if (stato) stato.textContent = 'Foto caricata ✓ — salva il bando per vederla sul sito';
+    toast('Copertina caricata', 'ok');
+  }
+  document.addEventListener('dragover', e => { const d = e.target.closest?.('#bando-drop'); if (!d) return; e.preventDefault(); d.classList.add('sopra'); });
+  document.addEventListener('dragleave', e => { const d = e.target.closest?.('#bando-drop'); if (d) d.classList.remove('sopra'); });
+  document.addEventListener('drop', e => { const d = e.target.closest?.('#bando-drop'); if (!d) return; e.preventDefault(); d.classList.remove('sopra'); const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/')); if (f) copertinaBando(f); });
+  document.addEventListener('change', e => { if (e.target.id === 'bando-file') { copertinaBando(e.target.files && e.target.files[0]); e.target.value = ''; } });
+  document.addEventListener('paste', e => { if (!document.getElementById('bando-drop') || document.getElementById('pt-drop')?.offsetParent) return; const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); copertinaBando(f); } });
+  document.addEventListener('click', e => { if (!e.target.closest('[data-foto-rimuovi]')) return; const v = $('#bando-foto-val'); if (v) v.value = ''; const a = $('#bando-anteprima'); if (a) { a.hidden = true; a.removeAttribute('src'); } const d = $('#bando-drop'); d?.classList.remove('pieno'); const b = $('.bf-testo b', d); if (b) b.textContent = 'Trascina qui la foto di copertina'; const st = $('#bando-foto-stato'); if (st) st.textContent = 'Copertina rimossa: salva il bando per toglierla dal sito'; });
   function esportaCSV() {
     const L = esitiFiltrati(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = ['Data;Nome;Matricola;Discord;Esame;Punti;Totale;Percentuale;Esito;Tempo;Uscite dalla pagina;Tentativo;Codice', ...L.map(e => [quando(e.creato), e.nome, e.matricola, e.discord, nomeEsame(e.esame), e.punti, e.totale, e.percentuale, e.superato ? 'Superato' : 'Non superato', e.tempo != null ? mmss(+e.tempo) : '', e.uscite, e.tentativo, e.codice].map(q).join(';'))].join('\r\n');
