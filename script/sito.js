@@ -34,6 +34,8 @@
   const BUCKET = (CFG.prefissoArchivio ? CFG.prefissoArchivio.replace(/_$/, '-') : '') + 'verifiche';
   // Copertine dei bandi caricate dall'Area Comando (bucket Supabase «lspd-bandi»).
   const BUCKET_COPERTINE = (CFG.prefissoArchivio ? CFG.prefissoArchivio.replace(/_$/, '-') : '') + 'bandi';
+  // Immagini del manuale operativo pubblicate dall'Area Comando (bucket «lspd-manuale»).
+  const BUCKET_MANUALE = (CFG.prefissoArchivio ? CFG.prefissoArchivio.replace(/_$/, '-') : '') + 'manuale';
   const ESAMI = window.GU_ESAMI || { capitoli: [], finale: null, sogliaCapitolo: .7 };
   const escT = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,7 +101,11 @@
     ['Accademia', 'Formazione con le Risorse Umane', [['Recluta', 'REC', 'In formazione: mai in pattuglia senza affiancamento.']]],
   ];
   const svgGrado = n => `<svg viewBox="0 0 54 54" aria-hidden="true">${INS[n]}</svg>`;
-  $('#piramide').innerHTML = FASCE.map(([n, d, g]) => `<div class="fascia-g"><h4>${n}<span>${d}</span></h4><div class="gradi">${g.map(([nome, sig, f]) => `<div class="grado">${svgGrado(nome)}<div><b>${nome}</b><code>${sig}</code><p>${f}</p></div></div>`).join('')}</div></div>`).join('');
+  const disegnaPiramide = (radice) => {
+    const p = radice || $('#piramide'); if (!p) return;
+    p.innerHTML = FASCE.map(([n, d, g]) => `<div class="fascia-g"><h4>${n}<span>${d}</span></h4><div class="gradi">${g.map(([nome, sig, f]) => `<div class="grado">${svgGrado(nome)}<div><b>${nome}</b><code>${sig}</code><p>${f}</p></div></div>`).join('')}</div></div>`).join('');
+  };
+  disegnaPiramide();
 
   /* ═════════════ CODICI RADIO ═════════════ */
   const CODICI = [
@@ -113,8 +119,19 @@
   ];
   const NOMI_T = { stato: 'Stato', intervento: 'Intervento', emergenza: 'Emergenza', gang: 'Altro' };
   const righeRadio = CODICI.map(([c, s, t]) => `<tr data-t="${t}"><td class="cod">${c}</td><td>${s}</td><td><span class="pill ${t}">${NOMI_T[t]}</span></td></tr>`).join('');
-  $('#radio tbody').innerHTML = righeRadio;
-  $('#s-radio tbody').innerHTML = righeRadio;
+  const disegnaRadio = (radice) => {
+    if (!radice) { const a = $('#radio tbody'), b = $('#s-radio tbody'); if (a) a.innerHTML = righeRadio; if (b) b.innerHTML = righeRadio; return; }
+    const t = radice.querySelector('table tbody'); if (t) t.innerHTML = righeRadio;
+  };
+  disegnaRadio();
+  // blocco «TEN codes» completo (filtri + tabelle), riusato quando il manuale arriva dal database
+  const BLOCCO_CODICI = (() => {
+    const art = $('#art-5-1'); if (!art) return '';
+    const copia = art.cloneNode(true);
+    copia.querySelectorAll('.leggi,.anc,.cap-esame').forEach(x => x.remove());
+    const h = copia.querySelector('h3'); if (h) h.remove();
+    return copia.innerHTML.trim();
+  })();
   const radioRadice = el => el.closest('.art, .riquadro');
   function filtraRadio(root) {
     if (!root) return;
@@ -124,34 +141,51 @@
   }
 
   /* ═════════════ ARTICOLI: ancore, «letto», verifiche di capitolo ═════════════ */
-  const ARTS = $$('.art');
-  for (const art of ARTS) {
-    const anc = document.createElement('a'); anc.className = 'anc'; anc.href = '#' + art.id; anc.textContent = '# link'; $('h3', art).appendChild(anc);
-    const d = document.createElement('div'); d.className = 'leggi'; d.innerHTML = '<button type="button">Segna come letto</button>'; art.appendChild(d);
-    art.classList.add('rivela');
-  }
-  for (const c of ESAMI.capitoli) {
-    const sez = document.getElementById(c.id); if (!sez) continue;
-    sez.insertAdjacentHTML('beforeend', `<a class="cap-esame rivela" href="#esame-${c.id}" data-esame="${c.id}"><span class="ce-i">🎯</span><span><b>Verifica del capitolo ${c.n}</b><small>${Math.min(c.domande, c.totale ?? c.banca.length)} domande · ${c.minuti} minuti · soglia ${Math.round(ESAMI.sogliaCapitolo * 100)}%</small></span><span class="ce-v">Inizia →</span></a>`);
+  let ARTS = [];
+  let originali = new Map();
+  let tm;
+  const q = $('#q'), esito = $('#esito');
+
+  function avviaManuale() {
+    ARTS = $$('#contenuto .art');
+    for (const art of ARTS) {
+      if (!$('.anc', art)) {
+        const anc = document.createElement('a'); anc.className = 'anc'; anc.href = '#' + art.id; anc.textContent = '# link';
+        const h3 = $('h3', art); if (h3) h3.appendChild(anc);
+      }
+      if (!$('.leggi', art)) {
+        const d = document.createElement('div'); d.className = 'leggi'; d.innerHTML = '<button type="button">Segna come letto</button>'; art.appendChild(d);
+      }
+      art.classList.add('rivela');
+    }
+    for (const c of ESAMI.capitoli) {
+      const sez = document.getElementById(c.id); if (!sez || $('.cap-esame', sez)) continue;
+      sez.insertAdjacentHTML('beforeend', `<a class="cap-esame rivela" href="#esame-${c.id}" data-esame="${c.id}"><span class="ce-i">🎯</span><span><b>Verifica del capitolo ${c.n}</b><small>${Math.min(c.domande, c.totale ?? c.banca.length)} domande · ${c.minuti} minuti · soglia ${Math.round(ESAMI.sogliaCapitolo * 100)}%</small></span><span class="ce-v">Inizia →</span></a>`);
+    }
+    costruisciIndice();
+    originali = new Map(ARTS.map(a => [a, a.innerHTML]));
+    aggiornaLetti();
   }
 
   /* ═════════════ INDICE ═════════════ */
-  const toc = $('#toc');
-  for (const cap of $$('.capitolo')) {
-    const li = document.createElement('li');
-    li.innerHTML = `<a href="#${cap.id}"><span class="r">${cap.dataset.r}</span>${cap.dataset.t}</a><div class="bar"><i data-cap="${cap.id}"></i></div><ol></ol>`;
-    for (const art of $$('.art', cap)) {
-      const ref = $('.ref', art).textContent.replace('ART. ', '');
-      $('ol', li).insertAdjacentHTML('beforeend', `<li><a href="#${art.id}" data-art="${art.id}"><span class="r">${ref}</span>${art.dataset.t}</a></li>`);
-    }
-    toc.appendChild(li);
-  }
-  toc.insertAdjacentHTML('beforeend', `<li><a href="#esami"><span class="r">★</span>Centro esami</a></li>`);
-  const indice = $('#indice'), ib = $('#indice-btn');
+  const toc = $('#toc'), indice = $('#indice'), ib = $('#indice-btn');
   const chiudiIndice = () => { indice.classList.remove('aperto'); ib.setAttribute('aria-expanded', 'false'); };
   ib.addEventListener('click', e => { e.stopPropagation(); const o = indice.classList.toggle('aperto'); ib.setAttribute('aria-expanded', o); });
   toc.addEventListener('click', e => { if (e.target.closest('a')) chiudiIndice(); });
   document.addEventListener('click', e => { if (indice.classList.contains('aperto') && !e.target.closest('#indice')) chiudiIndice(); });
+  function costruisciIndice() {
+    toc.innerHTML = '';
+    for (const cap of $$('#contenuto .capitolo')) {
+      const li = document.createElement('li');
+      li.innerHTML = `<a href="#${cap.id}"><span class="r">${esc(cap.dataset.r || '')}</span>${esc(cap.dataset.t || '')}</a><div class="bar"><i data-cap="${cap.id}"></i></div><ol></ol>`;
+      for (const art of $$('.art', cap)) {
+        const ref = ($('.ref', art)?.textContent || '').replace('ART. ', '');
+        $('ol', li).insertAdjacentHTML('beforeend', `<li><a href="#${art.id}" data-art="${art.id}"><span class="r">${esc(ref)}</span>${esc(art.dataset.t || '')}</a></li>`);
+      }
+      toc.appendChild(li);
+    }
+    toc.insertAdjacentHTML('beforeend', `<li><a href="#esami"><span class="r">★</span>Centro esami</a></li>`);
+  }
 
   /* ═════════════ LETTURA ═════════════ */
   const letti = new Set(LS.get('gu-letti', []));
@@ -161,28 +195,28 @@
       const b = $('.leggi button', art); if (b) b.textContent = ok ? '✓ Letto' : 'Segna come letto';
       const a = $(`#toc a[data-art="${art.id}"]`); if (a) a.classList.toggle('fatto', ok);
     }
-    for (const cap of $$('.capitolo')) {
-      const a = $$('.art', cap), n = a.filter(x => letti.has(x.id)).length;
-      const i = $(`#toc i[data-cap="${cap.id}"]`); if (i) i.style.width = (n / a.length * 100) + '%';
+    for (const cap of $$('#contenuto .capitolo')) {
+      const a = $$('.art', cap), n = a.filter(x => letti.has(x.id)).length, tot = a.length || 1;
+      const i = $(`#toc i[data-cap="${cap.id}"]`); if (i) i.style.width = (n / tot * 100) + '%';
       const card = $(`.cap-a[data-cap="${cap.id}"]`);
       if (card) {
-        const ev = esiti()[cap.id], st = $('.stato', card);
+        let ev = null; try { ev = esiti()[cap.id]; } catch { ev = null; }
+        const st = $('.stato', card);
         $('.n-art', card).textContent = `${a.length} ${a.length === 1 ? 'articolo' : 'articoli'}`;
-        $('.barretta i', card).style.width = (n / a.length * 100) + '%';
+        $('.barretta i', card).style.width = (n / tot * 100) + '%';
         st.textContent = n === a.length ? '✓ letto' + (ev ? ` · verifica ${ev.best}%` : '') : n ? `${n}/${a.length} letti` : (ev ? `verifica ${ev.best}%` : 'da leggere');
         st.classList.toggle('ok', n === a.length);
       }
     }
-    const n = ARTS.filter(a => letti.has(a.id)).length, p = n / ARTS.length;
-    $('#letti-n').textContent = n; $('#letti-t').textContent = `di ${ARTS.length} articoli letti`;
-    $('#anello').style.strokeDashoffset = 327 - 327 * p;
-    $('#anello2').style.strokeDashoffset = 327 - 327 * p;
-    $('#letti-n2').textContent = Math.round(p * 100) + '%';
+    const n = ARTS.filter(a => letti.has(a.id)).length, p = ARTS.length ? n / ARTS.length : 0;
+    const ln = $('#letti-n'); if (ln) ln.textContent = n;
+    const lt = $('#letti-t'); if (lt) lt.textContent = `di ${ARTS.length} articoli letti`;
+    const a1 = $('#anello'); if (a1) a1.style.strokeDashoffset = 327 - 327 * p;
+    const a2 = $('#anello2'); if (a2) a2.style.strokeDashoffset = 327 - 327 * p;
+    const n2 = $('#letti-n2'); if (n2) n2.textContent = Math.round(p * 100) + '%';
   }
 
   /* ═════════════ RICERCA ═════════════ */
-  const originali = new Map(ARTS.map(a => [a, a.innerHTML]));
-  const q = $('#q'), esito = $('#esito');
   function evidenzia(nodo, re) {
     const w = document.createTreeWalker(nodo, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('button,.ref,.anc,svg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const testi = []; while (w.nextNode()) testi.push(w.currentNode);
@@ -191,8 +225,6 @@
       const s = document.createElement('span'); s.innerHTML = escT(t.data).replace(re, m => `<mark>${m}</mark>`); t.replaceWith(...s.childNodes);
     }
   }
-  let tm;
-  q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(cerca, 140); if (q.value.trim() && vista !== 'regolamento') location.hash = 'regolamento'; });
   function cerca() {
     const v = q.value.trim().toLowerCase(); let n = 0;
     for (const [art, html] of originali) {
@@ -201,13 +233,17 @@
       art.classList.toggle('nascosto', !ok);
       if (ok && v) { n++; evidenzia(art, new RegExp(escT(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')); }
     }
-    for (const cap of $$('.capitolo')) cap.style.display = $$('.art:not(.nascosto)', cap).length ? '' : 'none';
+    for (const cap of $$('#contenuto .capitolo')) cap.style.display = $$('.art:not(.nascosto)', cap).length ? '' : 'none';
     $$('.cap-esame').forEach(c => { c.style.display = v ? 'none' : ''; });
     esito.textContent = v ? `${n} art.` : '';
     $('#vuoto').style.display = v && !n ? 'block' : 'none';
     filtraRadio($('#art-5-1')); aggiornaLetti(); minaccia(livello, false); inCarica(); mostraDefcon();
     if (v && vista === 'regolamento') scrollTo({ top: 0, ...SALTA });
   }
+  q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(cerca, 140); if (q.value.trim() && vista !== 'regolamento') location.hash = 'regolamento'; });
+
+  avviaManuale();
+  setTimeout(() => { caricaManualePubblico(); }, 60);
   addEventListener('keydown', e => {
     const scrivendo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (e.key === '/' && !scrivendo && !prova) { e.preventDefault(); if (innerWidth <= 900) apriMenu(true); q.focus(); }
@@ -217,6 +253,32 @@
       if (e.key === 'ArrowLeft') { e.preventDefault(); vaiDomanda(prova.i - 1); }
     }
   });
+
+  /* ═════════════ MANUALE PUBBLICATO DALL'AREA COMANDO ═════════════ */
+  async function caricaManualePubblico() {
+    if (!DB_ATTIVO) return;
+    try {
+      const sb = await db(); if (!sb) return;
+      const { data, error } = await sb.from(T('manuale')).select('titolo,versione,contenuto,aggiornato_il').limit(1);
+      if (error || !data || !data.length || !data[0].contenuto) return;
+      const r = data[0];
+      applicaManuale(r.contenuto, r.versione || (r.aggiornato_il ? dataIt(new Date(r.aggiornato_il)) : ''));
+    } catch {}
+  }
+  // mette in pagina un manuale (HTML già convertito) e rifà indice, componenti e verifiche
+  function applicaManuale(html, versione) {
+    const cont = $('#contenuto'); if (!cont || !html) return;
+    cont.innerHTML = html;
+    if (versione) $$('[data-man-agg]').forEach(el => { el.textContent = versione; });
+    $$('[data-comp="gerarchia"]', cont).forEach(el => { el.innerHTML = '<div class="piramide" id="piramide"></div>'; });
+    $$('[data-comp="codici"]', cont).forEach(el => { el.innerHTML = BLOCCO_CODICI; });
+    avviaManuale();
+    try { disegnaPiramide(); } catch {}
+    try { disegnaRadio(); } catch {}
+    try { filtraRadio($('#art-5-1')); } catch {}
+    setTimeout(() => { try { inCarica(); } catch {} }, 0);
+  }
+  window.__GU_APPLICA_MANUALE = applicaManuale;
 
   /* ═════════════ LIVELLO DI MINACCIA ═════════════ */
   const LIV = ['verde', 'giallo', 'rosso'];
@@ -1689,7 +1751,7 @@
   const COL_STATO = { 'Nuova': 'var(--blu-chiaro)', 'In valutazione': 'var(--giallo)', 'Colloquio fissato': '#a78bfa', 'Accettata': 'var(--verde)', 'Respinta': 'var(--rosso)' };
   const ICO_DC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .079.009c.12.099.246.198.373.292a.077.077 0 0 1-.007.128 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.041.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.029zM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.332-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.332-.946 2.418-2.157 2.418z"/></svg>';
   const LUCCHETTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.6"/></svg>';
-  const C = { scheda: 'riepilogo', esiti: [], cand: [], membri: [], libretti: [], storico: [], app: [], fA: 'aperti', cmd: [], resp: [], qR: '', utente: null, errore: '', fE: 'tutti', fR: 'tutti', qE: '', fS: 'tutti', qC: '', bando: null };
+  const C = { scheda: 'riepilogo', esiti: [], cand: [], membri: [], libretti: [], storico: [], app: [], fA: 'aperti', cmd: [], resp: [], qR: '', utente: null, errore: '', fE: 'tutti', fR: 'tutti', qE: '', fS: 'tutti', qC: '', bando: null, manuale: null };
   const cmdEl = $('#cmd');
   const quando = s => { const d = new Date(s); return isNaN(d) ? '—' : `${dataIt(d)} ${oraIt(d)}`; };
   const nomeEsame = id => { if (id === 'finale') return 'Esame d\'accademia'; const c = ESAMI.capitoli.find(x => x.id === id); return c ? `Cap. ${c.n} · ${c.titolo}` : id; };
@@ -1719,7 +1781,7 @@
   }
   async function caricaCmd(sb) {
     sb = sb || await db();
-    const [e, c, b, mb, lb, ls, ap, cm, rs] = await Promise.all([
+    const [e, c, b, mb, lb, ls, ap, cm, rs, mn] = await Promise.all([
       sb.from(T('esiti')).select('*').order('creato', { ascending: false }).limit(1000),
       sb.from(T('candidature')).select('*').order('creato', { ascending: false }).limit(500),
       sb.from(T('bandi')).select('*').order('ordine', { ascending: true }),
@@ -1729,8 +1791,9 @@
       sb.from(T('appuntamenti')).select('*').order('creato', { ascending: false }).limit(500),
       sb.from(T('comandanti')).select('*'),
       sb.from(T('responsabili')).select('*'),
+      sb.from(T('manuale')).select('*').limit(1),
     ]);
-    C.esiti = e.data || []; C.cand = c.data || []; C.membri = mb.data || []; C.libretti = lb.data || []; C.storico = ls.data || []; C.app = ap.data || []; C.cmd = cm.data || []; C.resp = rs.data || [];
+    C.esiti = e.data || []; C.cand = c.data || []; C.membri = mb.data || []; C.libretti = lb.data || []; C.storico = ls.data || []; C.app = ap.data || []; C.cmd = cm.data || []; C.resp = rs.data || []; C.manuale = (mn && mn.data && mn.data[0]) || null;
     await Promise.all(C.membri.filter(x => x.screen && x.stato !== 'esterno').slice(0, 60).map(async x => { try { const { data } = await sb.storage.from(BUCKET).createSignedUrl(x.screen, 3600); x._url = data?.signedUrl || ''; } catch {} }));
     if (Array.isArray(b.data)) BANDI = b.data.map(r => normBando({ ...(r.dati || {}), id: r.id, ordine: r.ordine }));
     C.errore = [e.error, c.error, b.error, mb.error].filter(Boolean).map(x => x.message).join(' · ');
@@ -1742,13 +1805,13 @@
         <div class="cmd-az"><button class="btn piccolo" type="button" data-cmd="aggiorna">↻ Aggiorna</button><button class="btn piccolo ghost" type="button" data-cmd="esci">Esci</button></div>
       </div>
       ${C.errore ? `<p class="bc-nota" style="margin:0 0 14px">Alcuni dati non sono arrivati: ${esc(C.errore)}</p>` : ''}
-      <div class="schede cmd-schede" role="tablist">${[['riepilogo', 'Riepilogo'], ['esiti', `Esiti esami <span class="cnt">${C.esiti.length}</span>`], ['candidature', `Candidature${nuove ? ` <span class="cnt nuovo">${nuove} nuove</span>` : ''}`], ['verifiche', `Verifiche membri${daVer ? ` <span class="cnt nuovo">${daVer} da fare</span>` : ''}`], ['ruoli', 'Ruoli'], ['appuntamenti', `Appuntamenti${C.app.filter(x => x.stato === 'Ricevuto').length ? ` <span class="cnt nuovo">${C.app.filter(x => x.stato === 'Ricevuto').length} da gestire</span>` : ` <span class="cnt">${C.app.length}</span>`}`], ['libretti', `Libretti${daCtrl ? ` <span class="cnt nuovo">${daCtrl} da controllare</span>` : ` <span class="cnt">${C.libretti.length}</span>`}`], ['bandi', `Bandi <span class="cnt">${BANDI.length}</span>`]].map(([k, t]) => `<button type="button" role="tab" data-cs="${k}" aria-selected="${C.scheda === k}">${t}</button>`).join('')}</div>
+      <div class="schede cmd-schede" role="tablist">${[['riepilogo', 'Riepilogo'], ['esiti', `Esiti esami <span class="cnt">${C.esiti.length}</span>`], ['candidature', `Candidature${nuove ? ` <span class="cnt nuovo">${nuove} nuove</span>` : ''}`], ['verifiche', `Verifiche membri${daVer ? ` <span class="cnt nuovo">${daVer} da fare</span>` : ''}`], ['ruoli', 'Ruoli'], ['appuntamenti', `Appuntamenti${C.app.filter(x => x.stato === 'Ricevuto').length ? ` <span class="cnt nuovo">${C.app.filter(x => x.stato === 'Ricevuto').length} da gestire</span>` : ` <span class="cnt">${C.app.length}</span>`}`], ['libretti', `Libretti${daCtrl ? ` <span class="cnt nuovo">${daCtrl} da controllare</span>` : ` <span class="cnt">${C.libretti.length}</span>`}`], ['bandi', `Bandi <span class="cnt">${BANDI.length}</span>`], ['manuale', 'Manuale']].map(([k, t]) => `<button type="button" role="tab" data-cs="${k}" aria-selected="${C.scheda === k}">${t}</button>`).join('')}</div>
       <div id="cmd-corpo"></div>`;
     renderScheda();
   }
   function renderScheda() {
     const el = $('#cmd-corpo'); if (!el) return;
-    el.innerHTML = C.scheda === 'esiti' ? schedaEsiti() : C.scheda === 'candidature' ? schedaCandidature() : C.scheda === 'bandi' ? schedaBandi() : C.scheda === 'verifiche' ? schedaVerifiche() : C.scheda === 'libretti' ? schedaLibretti() : C.scheda === 'appuntamenti' ? schedaAppuntamenti() : C.scheda === 'ruoli' ? schedaRuoli() : schedaRiepilogo();
+    el.innerHTML = C.scheda === 'esiti' ? schedaEsiti() : C.scheda === 'candidature' ? schedaCandidature() : C.scheda === 'bandi' ? schedaBandi() : C.scheda === 'manuale' ? schedaManuale() : C.scheda === 'verifiche' ? schedaVerifiche() : C.scheda === 'libretti' ? schedaLibretti() : C.scheda === 'appuntamenti' ? schedaAppuntamenti() : C.scheda === 'ruoli' ? schedaRuoli() : schedaRiepilogo();
   }
   const rigaEsito = e => `<div class="cmd-riga"><span class="pill ${e.superato ? 'si' : 'no'}">${e.superato ? 'Superato' : 'Non sup.'}</span><div><b>${esc(e.nome || '—')}</b><small>${esc(nomeEsame(e.esame))} · ${quando(e.creato)}</small></div><em>${e.percentuale ?? 0}%</em></div>`;
   const rigaCand = c => { const st = c.stato || 'Nuova'; return `<div class="cmd-riga"><span class="pill st" style="--sc:${COL_STATO[st] || 'var(--blu)'}">${esc(st)}</span><div><b>${esc(c.nome || '—')}</b><small>${esc(c.bando_titolo || c.bando_id || '')} · ${quando(c.creato)}</small></div></div>`; };
@@ -1975,6 +2038,164 @@
   document.addEventListener('change', e => { if (e.target.id === 'bando-file') { copertinaBando(e.target.files && e.target.files[0]); e.target.value = ''; } });
   document.addEventListener('paste', e => { if (!document.getElementById('bando-drop') || document.getElementById('pt-drop')?.offsetParent) return; const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); copertinaBando(f); } });
   document.addEventListener('click', e => { if (!e.target.closest('[data-foto-rimuovi]')) return; const v = $('#bando-foto-val'); if (v) v.value = ''; const a = $('#bando-anteprima'); if (a) { a.hidden = true; a.removeAttribute('src'); } const d = $('#bando-drop'); d?.classList.remove('pieno'); const b = $('.bf-testo b', d); if (b) b.textContent = 'Trascina qui la foto di copertina'; const st = $('#bando-foto-stato'); if (st) st.textContent = 'Copertina rimossa: salva il bando per toglierla dal sito'; });
+  /* ═════════════ SCHEDA MANUALE (Area Comando) ═════════════ */
+  let MAN_TMP = null;
+  function schedaManuale() {
+    const m = C.manuale;
+    return `<p class="intro-s">Da qui aggiorni il manuale operativo che vedono tutti sul sito. Carica il file <b>.docx</b> (oppure .html o .txt): il sito lo converte in capitoli e articoli mantenendo la grafica di adesso — board della Gerarchia con i profili Discord, tabella codici con i filtri, riquadri, tabelle e immagini — e te lo mostra in anteprima. <b>Niente va online finché non premi «Pubblica».</b></p>
+      <div class="riquadro">
+        <h3 class="r-tit">Versione online</h3>
+        ${m ? `<div class="man-dati">
+            <div><small>Titolo</small><b>${esc(m.titolo || 'Manuale operativo LSPD')}</b></div>
+            <div><small>Aggiornato al</small><b>${esc(m.versione || '—')}</b></div>
+            <div><small>Pubblicato da</small><b>${esc(m.aggiornato_da || '—')}</b></div>
+            <div><small>Pubblicato il</small><b>${quando(m.aggiornato_il)}</b></div>
+          </div><div class="man-az"><button class="btn piccolo ghost" type="button" data-man-ripristina>↺ Torna al manuale originale del sito</button></div>`
+        : '<p class="intro-s">Nessuna versione caricata: i visitatori vedono il manuale scritto nel sito. Appena pubblichi il primo file, il manuale si aggiorna solo da qui.</p>'}
+      </div>
+      <div class="riquadro" style="margin-top:16px">
+        <h3 class="r-tit">Pubblica una nuova versione</h3>
+        <div class="bf-campo">
+          <label class="bf-drop" id="man-drop"><input type="file" id="man-file" accept=".docx,.html,.htm,.txt" hidden><span class="bf-testo"><b>Trascina qui il file del manuale</b><small>Word .docx · oppure .html o .txt · un file per volta</small></span></label>
+          <div class="bf-az"><small id="man-stato"></small></div>
+        </div>
+        <div id="man-esito"></div>
+      </div>`;
+  }
+  async function preparaManuale(file) {
+    if (!file) return;
+    const nome = file.name || '', st = $('#man-stato'), out = $('#man-esito');
+    if (!/\.(docx|html?|txt)$/i.test(nome)) { toast('Serve un file .docx (oppure .html o .txt)', 'ko'); return; }
+    if (!window.GU_MANUALE) { toast('Convertitore non caricato: ricarica la pagina', 'ko'); return; }
+    if (st) st.textContent = 'Conversione in corso…';
+    try {
+      let html = '';
+      if (/\.docx$/i.test(nome)) {
+        const m = await caricaMammoth();
+        html = (await m.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value || '';
+      } else { html = await file.text(); }
+      const conv = window.GU_MANUALE.converti(html);
+      if (!conv.articoli) throw new Error('nel file non ho trovato articoli numerati (1.1, 1.2…)');
+      MAN_TMP = { nome, html: conv.html, capitoli: conv.capitoli, articoli: conv.articoli, immagini: conv.immagini, versione: conv.versione || dataIt(new Date()), titolo: conv.documento || 'Manuale operativo LSPD' };
+      if (st) st.textContent = '';
+      if (out) out.innerHTML = '';
+      renderAnteprimaManuale();
+      toast('File convertito: controlla l\'anteprima', 'ok');
+    } catch (err) {
+      MAN_TMP = null;
+      if (st) st.textContent = '';
+      if (out) out.innerHTML = '';
+      toast('Conversione non riuscita: ' + (err.message || err), 'ko');
+    }
+  }
+  function caricaMammoth() {
+    if (window.mammoth) return Promise.resolve(window.mammoth);
+    return new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js';
+      s.onload = () => window.mammoth ? ok(window.mammoth) : ko(new Error('convertitore non disponibile'));
+      s.onerror = () => ko(new Error('non riesco a scaricare il convertitore (controlla la connessione)'));
+      document.head.appendChild(s);
+    });
+  }
+  function proporzioniManuale(radice) {
+    $$('[data-comp="gerarchia"]', radice).forEach(el => { el.innerHTML = '<div class="piramide"></div>'; disegnaPiramide(el.firstElementChild); });
+    $$('[data-comp="codici"]', radice).forEach(el => { el.innerHTML = BLOCCO_CODICI.replace(/\sid="radio"/g, ''); disegnaRadio(el); });
+  }
+  function renderAnteprimaManuale() {
+    const out = $('#man-esito'); if (!out || !MAN_TMP) return;
+    out.innerHTML = `<div class="man-ok"><b>${esc(MAN_TMP.nome)}</b> · ${MAN_TMP.capitoli} capitoli · ${MAN_TMP.articoli} articoli · ${MAN_TMP.immagini} immagini</div>
+      <div class="form-griglia" style="margin-top:12px">
+        <label class="campo"><span>Titolo del manuale</span><input id="man-titolo" maxlength="90" value="${esc(MAN_TMP.titolo || 'Manuale operativo LSPD')}"></label>
+        <label class="campo"><span>Aggiornato al</span><input id="man-versione" maxlength="30" value="${esc(MAN_TMP.versione || '')}"></label>
+      </div>
+      <div class="man-az"><button class="btn p" type="button" data-man-pubblica>⬆ Pubblica sul sito</button><button class="btn ghost" type="button" data-man-annulla>Annulla</button></div>
+      <p class="intro-s" style="margin:16px 0 0">Anteprima: è quello che vedranno gli agenti. Se un articolo non ti convince, premi «Correggi» e ritocca il testo.</p>
+      <div class="man-anteprima" id="man-anteprima"></div>`;
+    const cont = $('#man-anteprima');
+    cont.innerHTML = MAN_TMP.html;
+    proporzioniManuale(cont);
+    $$('.art', cont).forEach(art => {
+      if (!art.id || $('.man-correggi', art)) return;
+      const b = document.createElement('div'); b.className = 'man-correggi';
+      b.innerHTML = `<button class="btn piccolo ghost" type="button" data-man-correggi="${esc(art.id)}">✎ Correggi</button>`;
+      art.insertBefore(b, art.firstChild);
+    });
+    setTimeout(() => { try { inCarica(); } catch {} }, 0);
+  }
+  function correggiArticolo(id) {
+    const cont = $('#man-anteprima'); if (!cont) return;
+    const art = cont.querySelector('[id="' + id + '"]'); if (!art || $('.man-edit', art)) return;
+    const h3 = art.querySelector('h3');
+    const corpo = art.innerHTML;
+    art.innerHTML = '';
+    if (h3) art.appendChild(h3);
+    const box = document.createElement('div');
+    box.className = 'man-edit';
+    box.innerHTML = `<small>Puoi usare &lt;b&gt;, &lt;i&gt;, &lt;ul&gt;&lt;li&gt;, &lt;p&gt;, &lt;figure class="foto-art"&gt;&lt;img src="…"&gt;&lt;/figure&gt;. Il titolo dell'articolo non si modifica qui.</small>
+      <textarea spellcheck="false"></textarea>
+      <div class="man-az"><button class="btn p piccolo" type="button" data-man-salva="${esc(id)}">Salva la correzione</button><button class="btn piccolo ghost" type="button" data-man-annulla-mod>Annulla</button></div>`;
+    box.querySelector('textarea').value = corpo;
+    art.appendChild(box);
+  }
+  function salvaCorrezione(id) {
+    const cont = $('#man-anteprima'); if (!cont || !MAN_TMP) return;
+    const art = cont.querySelector('[id="' + id + '"]'); if (!art) return;
+    const area = art.querySelector('.man-edit textarea'); if (!area) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = MAN_TMP.html;
+    const originale = tmp.querySelector('[id="' + id + '"]'); if (!originale) return;
+    originale.innerHTML = area.value;
+    MAN_TMP.html = tmp.innerHTML;
+    const t = $('#man-titolo'), v = $('#man-versione');
+    if (t) MAN_TMP.titolo = t.value; if (v) MAN_TMP.versione = v.value;
+    renderAnteprimaManuale();
+    toast('Correzione salvata: ricordati di pubblicare', 'ok');
+  }
+  async function pubblicaManuale() {
+    if (!MAN_TMP) return;
+    const sb = await db(); if (!sb) { toast('Archivio non raggiungibile', 'ko'); return; }
+    const titolo = (($('#man-titolo') || {}).value || '').trim() || 'Manuale operativo LSPD';
+    const versione = (($('#man-versione') || {}).value || '').trim() || dataIt(new Date());
+    const st = $('#man-stato'); if (st) st.textContent = 'Pubblicazione in corso…';
+    let html = MAN_TMP.html;
+    const imgs = [...new Set([...html.matchAll(/src="(data:image\/[^"]+)"/g)].map(x => x[1]))];
+    for (const d of imgs) {
+      try {
+        const blob = await (await fetch(d)).blob();
+        const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        const percorso = `manuale/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+        const up = await sb.storage.from(BUCKET_MANUALE).upload(percorso, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+        if (!up.error) { const url = sb.storage.from(BUCKET_MANUALE).getPublicUrl(percorso).data.publicUrl; html = html.split(d).join(url); }
+      } catch {}
+    }
+    const { error } = await sb.from(T('manuale')).upsert({ id: 'principale', titolo, versione, contenuto: html, aggiornato_da: C.utente?.nome || 'Comando', aggiornato_il: new Date().toISOString() });
+    if (error) { if (st) st.textContent = ''; toast('Pubblicazione non riuscita: ' + error.message, 'ko'); return; }
+    MAN_TMP = null;
+    applicaManuale(html, versione);
+    toast('Manuale pubblicato ✓ è già online', 'ok');
+    await caricaCmd(sb); renderCmd();
+  }
+  async function ripristinaManuale() {
+    if (!(await chiedi('Tornare al manuale originale?', 'La versione caricata viene eliminata e i visitatori rivedono il manuale scritto nel sito. Il tuo file resta sul computer.', 'Ripristina', 'Annulla'))) return;
+    const sb = await db(); const { error } = await sb.from(T('manuale')).delete().eq('id', 'principale');
+    if (error) { toast('Non riuscito: ' + error.message, 'ko'); return; }
+    toast('Manuale originale ripristinato: ricarico la pagina', 'ok');
+    setTimeout(() => location.reload(), 900);
+  }
+  cmdEl.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-man-pubblica]')) return pubblicaManuale();
+    if (t.closest('[data-man-ripristina]')) return ripristinaManuale();
+    if (t.closest('[data-man-annulla]')) { MAN_TMP = null; return renderScheda(); }
+    if (t.closest('[data-man-annulla-mod]')) return renderAnteprimaManuale();
+    const corr = t.closest('[data-man-correggi]'); if (corr) return correggiArticolo(corr.dataset.manCorreggi);
+    const salv = t.closest('[data-man-salva]'); if (salv) return salvaCorrezione(salv.dataset.manSalva);
+  });
+  cmdEl.addEventListener('dragover', e => { const d = e.target.closest('#man-drop'); if (!d) return; e.preventDefault(); d.classList.add('sopra'); });
+  cmdEl.addEventListener('dragleave', e => { const d = e.target.closest('#man-drop'); if (d) d.classList.remove('sopra'); });
+  cmdEl.addEventListener('drop', e => { const d = e.target.closest('#man-drop'); if (!d) return; e.preventDefault(); d.classList.remove('sopra'); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) preparaManuale(f); });
+  cmdEl.addEventListener('change', e => { if (e.target.id === 'man-file') { const f = e.target.files && e.target.files[0]; e.target.value = ''; preparaManuale(f); } });
+
   function esportaCSV() {
     const L = esitiFiltrati(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = ['Data;Nome;Matricola;Discord;Esame;Punti;Totale;Percentuale;Esito;Tempo;Uscite dalla pagina;Tentativo;Codice', ...L.map(e => [quando(e.creato), e.nome, e.matricola, e.discord, nomeEsame(e.esame), e.punti, e.totale, e.percentuale, e.superato ? 'Superato' : 'Non superato', e.tempo != null ? mmss(+e.tempo) : '', e.uscite, e.tentativo, e.codice].map(q).join(';'))].join('\r\n');

@@ -1679,3 +1679,30 @@ img{-webkit-user-drag:none;user-drag:none}
 .bf-testo small{color:var(--tenue);font-size:12.5px;line-height:1.4}
 .bf-az{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
 .bf-az small{color:var(--tenue);font-size:12.5px}
+
+/* ════════ Manuale operativo aggiornato dall'Area Comando ════════ */
+.man-dati{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:10px 0 14px}
+.man-dati small{display:block;font:700 10.5px var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tenue);margin-bottom:3px}
+.man-dati b{font-size:14.5px}
+.man-az{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0}
+.man-ok{margin:12px 0;padding:10px 12px;border-radius:12px;border:1px solid rgba(47,211,138,.42);background:rgba(47,211,138,.08);font-size:13.5px}
+.man-anteprima{max-height:540px;overflow:auto;margin-top:12px;padding:6px 18px 16px;border-radius:14px;border:1px solid var(--linea);background:rgba(255,255,255,.02)}
+.man-anteprima .capitolo{margin:14px 0}
+.man-anteprima .cap-testa{position:static;margin-bottom:10px}
+.man-anteprima .art{border:0;padding:10px 0;background:none;box-shadow:none}
+.man-anteprima .art .leggi,.man-anteprima .art .anc{display:none}
+.man-anteprima .cap-esame{display:none}
+.man-correggi{display:flex;justify-content:flex-end;margin:0 0 6px}
+.man-edit{display:grid;gap:8px;margin:8px 0 4px}
+.man-edit textarea{width:100%;min-height:220px;font:500 13px/1.55 var(--f-mono);padding:12px;border-radius:12px;border:1px solid var(--linea2);background:var(--pannello);color:var(--testo);resize:vertical}
+.man-edit small{color:var(--tenue);font-size:12.5px}
+/* contenuti che arrivano dal file Word */
+.art img{max-width:100%;height:auto;display:block;margin:14px 0;border-radius:12px;border:1px solid var(--linea)}
+.art table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+.art th,.art td{padding:8px 10px;border-bottom:1px solid var(--linea);text-align:left;vertical-align:top}
+.art blockquote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--oro);background:rgba(255,255,255,.03);border-radius:0 10px 10px 0}
+/* board della gerarchia dentro un articolo: card più larghe, sigle che non si tagliano */
+.art .piramide .gradi{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.art .piramide .grado>div{min-width:0}
+.art .piramide .grado b{font-size:16px;overflow-wrap:break-word}
+.art .piramide .grado code{white-space:nowrap}
