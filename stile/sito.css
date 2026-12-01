@@ -1706,3 +1706,26 @@ img{-webkit-user-drag:none;user-drag:none}
 .art .piramide .grado>div{min-width:0}
 .art .piramide .grado b{font-size:16px;overflow-wrap:break-word}
 .art .piramide .grado code{white-space:nowrap}
+
+/* ════════ BARRA IN ALTO · desktop: la ricerca non copre i chip di destra ════════ */
+/* Prima, sopra i 2100 px, la barra restava larga 1400 mentre il contenuto era più
+   largo: la ricerca usciva dal menu, si disegnava sopra il chip dell'accesso e
+   lasciava intravedere solo la coda del testo («…a Comando»). */
+@media (min-width:1501px){
+  .barra .in{max-width:1560px}
+  .menu{gap:10px;min-width:0;overflow:hidden}
+  .nav a{padding:9px 9px;font-size:14.5px;white-space:nowrap}
+  .cerca{flex:0 1 240px;min-width:170px}
+  .cerca input{min-width:0;text-overflow:ellipsis}
+  .cerca .esito{display:none}
+  .account{flex:none;padding:4px}
+  .account span{display:none}
+}
+@media (min-width:1501px) and (max-width:1700px){
+  .nav a{padding:8px 7px;font-size:14px}
+  .cerca{flex:0 1 190px;min-width:150px}
+}
+@media (min-width:1800px){
+  .barra .in{max-width:1680px}
+  .cerca{flex:0 1 260px}
+}
