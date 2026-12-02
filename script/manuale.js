@@ -78,6 +78,8 @@ window.GU_MANUALE = (() => {
     if (tag === 'IMG') {
       const src = n.getAttribute('src') || '';
       if (!/^(data:image\/|https?:|immagini\/)/i.test(src)) return;
+      /* filigrane e spaziatori del Word (pochi KB, ripetuti in ogni pagina): via */
+      if (/^data:image\//i.test(src) && src.length < 8000) return;
       const i = document.createElement('img');
       i.setAttribute('src', src);
       i.setAttribute('alt', (n.getAttribute('alt') || '').slice(0, 160));
@@ -117,9 +119,37 @@ window.GU_MANUALE = (() => {
     return [...box.childNodes];
   }
 
+  /* Nel file Word gli «a capo» sono <br>, non paragrafi: senza spezzarli
+     titolo del capitolo, articolo, elenchi e immagini finiscono tutti fusi
+     dentro lo stesso blocco. Qui ogni riga visiva diventa un blocco a sé. */
+  function righe(nodo) {
+    const out = [];
+    let cur = document.createElement('div');
+    const spingi = () => { if (cur.innerHTML.replace(/&nbsp;/g, ' ').trim()) out.push(cur); cur = document.createElement('div'); };
+    (function cammina(n) {
+      for (const c of [...n.childNodes]) {
+        if (c.nodeType === 3) { cur.appendChild(document.createTextNode(c.nodeValue)); continue; }
+        if (c.nodeType !== 1) continue;
+        const tag = c.tagName.toUpperCase();
+        if (tag === 'BR') { spingi(); continue; }
+        if (tag === 'IMG') { spingi(); const d = document.createElement('div'); d.appendChild(c.cloneNode(true)); out.push(d); continue; }
+        if (/<br/i.test(c.innerHTML)) { cammina(c); continue; }
+        cur.appendChild(c.cloneNode(true));
+      }
+    })(nodo);
+    spingi();
+    return out.map(d => { const p = document.createElement('p'); p.innerHTML = d.innerHTML; return p; });
+  }
+
   /* ═════ conversione ═════ */
   function converti(sorgente) {
-    const nodi = blocchi(String(sorgente || ''));
+    const grezzi = blocchi(String(sorgente || ''));
+    const nodi = [];
+    for (const n of grezzi) {
+      const tag = (n.tagName || '').toUpperCase();
+      if (/^(P|H1|H2|H3|H4|DIV)$/.test(tag) && /<br/i.test(n.innerHTML)) nodi.push(...righe(n));
+      else nodi.push(n);
+    }
     const fuori = [];
     let cap = null, art = null, corpo = [];
     let capitoli = 0, articoli = 0, immagini = 0, versione = '', documento = '';
@@ -142,7 +172,36 @@ window.GU_MANUALE = (() => {
       const tipo = /^(obbligo)$/i.test(parola) ? 'obbligo' : /^(attenzione|divieto)$/i.test(parola) ? 'vietato' : 'nota';
       return `<div class="box ${tipo}"><b class="e">${esc(parola)}</b><p>${inline(m[2])}</p></div>`;
     }
+    /* righe «- voce» consecutive → un vero elenco; righe corte tutte in
+       maiuscolo → sottotitolo; righe di servizio del Word → via */
+    const SCAFFALE = /^(manuale operativo lspd|los santos police department|ultimo aggiornamento[:\s]|pagina \d+|\d+\s*\/\s*\d+)$/i;
+    function impagina(lista) {
+      const out = []; let punti = null;
+      const chiudi = () => { if (punti) { out.push('<ul>' + punti.join('') + '</ul>'); punti = null; } };
+      for (const h of lista) {
+        const m = h.match(/^<p>[\s\u00a0]*[-•·–—][\s\u00a0]*([\s\S]*?)<\/p>$/i);
+        if (m) { if (!punti) punti = []; punti.push('<li>' + m[1] + '</li>'); continue; }
+        chiudi();
+        const t = nudo(h);
+        const haImmagine = /<img[\s>]/i.test(h);
+        if (haImmagine) { out.push(h); continue; }
+        if (!t || RX_RIGA.test(t) || SCAFFALE.test(t)) continue;
+        const lettere = t.replace(/[^A-Za-zÀ-ÿ]/g, '');
+        if (lettere.length >= 5 && lettere.length <= 90 && t === t.toUpperCase()
+            && !RX_CAP.test(t) && !RX_ART.test(t) && !/^<table/i.test(h)) {
+          out.push('<h4>' + esc(titolo(t)) + '</h4>');
+          continue;
+        }
+        out.push(h);
+      }
+      chiudi();
+      return out;
+    }
+    /* il piramidale dell'organico va una volta sola (cap. 1), non anche
+       nelle gerarchie interne dei reparti; lo stesso per la tabella codici */
+    let usatoGerarchia = false, usatoCodici = false;
     function rifinisci(blocchi) {
+      blocchi = impagina(blocchi);
       const out = [];
       let gerarchia = 0, codici = 0;
       for (const h of blocchi) {
@@ -157,7 +216,11 @@ window.GU_MANUALE = (() => {
       let html = out.join('');
       html = html.replace(/<table[\s\S]*?<\/table>/gi, m => /^<div/i.test(m) ? m : `<div class="tab">${m}</div>`);
       /* le immagini restano: cornice come le foto degli articoli attuali */
-      html = html.replace(/<p>\s*(<img[^>]*>)\s*<\/p>/gi, '<figure class="foto-art">$1</figure>');
+      html = html.replace(/<p>\s*((?:<img[^>]*>\s*)+)<\/p>/gi, '<figure class="foto-art">$1</figure>');
+      if (gerarchia && usatoGerarchia) gerarchia = 0;
+      if (codici && usatoCodici) codici = 0;
+      if (gerarchia) usatoGerarchia = true;
+      if (codici) usatoCodici = true;
       const comp = (gerarchia ? '<div class="man-comp" data-comp="gerarchia"></div>' : '') + (codici ? '<div class="man-comp" data-comp="codici"></div>' : '');
       if (!comp) return html;
       /* i componenti vanno dove stavano i blocchi riconosciuti: in cima al testo dell'articolo */
